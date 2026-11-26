@@ -285,6 +285,23 @@ def _make_tiny_batch(cfg: RNADynNetConfig, L: int = 5, N: int = 6, atoms_per_tok
 
 
 class TestRNADynNet(unittest.TestCase):
+    def test_default_first_only_conditioning(self) -> None:
+        import random
+
+        cfg = DataConfig()
+        self.assertEqual(cfg.prob_first_only, 1.0)
+        self.assertEqual(cfg.prob_endpoints, 0.0)
+        self.assertEqual(cfg.prob_unconditional, 0.0)
+
+        ds = RNADynNetDataset.__new__(RNADynNetDataset)
+        ds.cfg = cfg
+        ds.is_train = True
+        rng = random.Random(0)
+        expected = np.array([True, False, False, False, False], dtype=np.bool_)
+        for _ in range(200):
+            mask = ds._sample_conditioning_mask(5, rng)
+            np.testing.assert_array_equal(mask, expected)
+
     def test_discovery_zip_and_dir_and_pdb_normalization(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

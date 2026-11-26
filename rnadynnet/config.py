@@ -80,10 +80,10 @@ class DataConfig:
     train_crop_size: int = 256
     val_crop_size: int = -1
 
-    # Heterogeneous conditioning mixture (Sec. 3.1 & C.1)
-    prob_first_only: float = 0.70
-    prob_endpoints: float = 0.15
-    prob_unconditional: float = 0.15
+    # Conditioning mixture probabilities (default: 100% first_only for forward prediction)
+    prob_first_only: float = 1.0
+    prob_endpoints: float = 0.0
+    prob_unconditional: float = 0.0
 
     # Noise distribution (EDM log-normal, Sec. 3.1)
     p_mean: float = -1.2

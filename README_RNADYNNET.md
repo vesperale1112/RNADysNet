@@ -46,20 +46,19 @@ LAYERNORM_TYPE=torch python3 -m unittest tests/test_rnadynnet.py -v
 
 **Interactive / Shell:**
 ```bash
-export RNA_TRAJ_DATA_DIR="/scratch/projects/CFP04/CFP04-CF-042/xiran/data/rna_trajectory"
-export PREPARED_DIR="/scratch/csiv212/rnadynnet/prepared_rna"
-export INIT_CHECKPOINT_PATH="/path/to/protenix_base_default_v1.0.0.pt"
+export PROTENIX_ROOT_DIR="/scratch/csiv212/competitor"
+export RNA_TRAJ_DATA_DIR="/scratch/projects/CFP04/CFP04-CF-042/zyh/rnaconformers/data/RNA_monomers_decoys"
+export PREPARED_DIR="/scratch/csiv212/competitor/outputs/rnadynnet/prepared_rna"
+export INIT_CHECKPOINT_PATH="/scratch/csiv212/competitor/protenix_base_default_v1.0.0.pt"
 
 bash rnadynnet/scripts/prepare_rna_data.sh
 bash rnadynnet/scripts/precompute_static_trunk.sh
 ```
 
-**VANDA PBS (runs both steps in one 1×A40 job):**
+**VANDA PBS (defaults to `#PBS -P CFP04-CF-042`, `miniforge3` `protenix` env, `/scratch/csiv212/competitor`, walltime `04:00:00`):**
 ```bash
-qsub -v RNA_TRAJ_DATA_DIR=/scratch/projects/CFP04/CFP04-CF-042/xiran/data/rna_trajectory,\
-PREPARED_DIR=/scratch/csiv212/rnadynnet/prepared_rna,\
-INIT_CHECKPOINT_PATH=/path/to/protenix_base_default_v1.0.0.pt \
-  rnadynnet/scripts/vanda_prepare_and_cache.pbs
+cd /scratch/csiv212/competitor/RNADysNet
+qsub rnadynnet/scripts/vanda_prepare_and_cache.pbs
 ```
 
 ### 2. Train RNADynNet on 5-Frame RNA Task (Single A40 48 GB)
@@ -71,19 +70,16 @@ Because the 48-layer Pairformer is cached once into BF16 `static_trunk/<rna_id>.
 bash rnadynnet/scripts/train_rnadynnet_t5.sh --smoke
 ```
 
-**Full 30k-step VANDA PBS Training:**
+**Full 30k-step VANDA PBS Training (walltime `48:00:00`):**
 ```bash
-qsub -v PREPARED_DIR=/scratch/csiv212/rnadynnet/prepared_rna,\
-INIT_CHECKPOINT_PATH=/path/to/protenix_base_default_v1.0.0.pt,\
-OUTPUT_DIR=/scratch/csiv212/rnadynnet/runs/rnadynnet_t5_main \
-  rnadynnet/scripts/vanda_train_rnadynnet_t5.pbs
+cd /scratch/csiv212/competitor/RNADysNet
+qsub rnadynnet/scripts/vanda_train_rnadynnet_t5.pbs
 ```
 
 To resume from a checkpoint:
 ```bash
-qsub -v PREPARED_DIR=/scratch/csiv212/rnadynnet/prepared_rna,\
-RESUME_CHECKPOINT=/scratch/csiv212/rnadynnet/runs/rnadynnet_t5_main/checkpoints/latest.pt,\
-OUTPUT_DIR=/scratch/csiv212/rnadynnet/runs/rnadynnet_t5_main \
+qsub -v RESUME_CHECKPOINT=/scratch/csiv212/competitor/outputs/rnadynnet/runs/<run_dir>/checkpoints/latest.pt,\
+OUTPUT_DIR=/scratch/csiv212/competitor/outputs/rnadynnet/runs/<run_dir> \
   rnadynnet/scripts/vanda_train_rnadynnet_t5.pbs
 ```
 
@@ -95,12 +91,10 @@ Evaluates the EMA denoiser on `formal_windows_31.csv` (155 windows across 31 val
 - RNADynNet Table 2 geometry metrics (Bond MAE, O3'-P max, sugar chirality flip %, clash / 1k heavy atoms)
 - RNADynNet Table 3 single-conformer PG descriptors (RMSF $r$/MAE, Covariance RMWD / Sym. KL / Ellipsoid IoU, NMC $r$/MAE)
 
-**VANDA PBS Evaluation:**
+**VANDA PBS Evaluation (walltime `10:00:00`):**
 ```bash
-qsub -v PREPARED_DIR=/scratch/csiv212/rnadynnet/prepared_rna,\
-CHECKPOINT_PATH=/scratch/csiv212/rnadynnet/runs/rnadynnet_t5_main/checkpoints/best_ema.pt,\
-EVAL_OUTPUT_DIR=/scratch/csiv212/rnadynnet/evals/rnadynnet_t5_formal_31,\
-USALIGN_BINARY=/nfs/home/svu/csiv212/projects/USalign \
+cd /scratch/csiv212/competitor/RNADysNet
+qsub -v CHECKPOINT_PATH=/scratch/csiv212/competitor/outputs/rnadynnet/runs/<run_dir>/checkpoints/best_ema.pt \
   rnadynnet/scripts/vanda_eval_rnadynnet_t5.pbs
 ```
 

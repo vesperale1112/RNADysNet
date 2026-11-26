@@ -672,7 +672,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--usalign_binary",
         type=str,
-        default=os.environ.get("USALIGN_BINARY", "/nfs/home/svu/csiv212/projects/USalign"),
+        default=os.environ.get("USALIGN_BINARY", "/scratch/csiv212/competitor/USalign"),
     )
     parser.add_argument("--n_samples", type=int, default=8)
     parser.add_argument("--n_steps", type=int, default=50)

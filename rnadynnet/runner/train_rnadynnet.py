@@ -341,10 +341,14 @@ def train(cfg: RNADynNetConfig) -> dict[str, Any]:
         n_params = sum(p.numel() for p in raw_model.parameters() if p.requires_grad)
         if is_master:
             logger.info(
-                "Initialized RNADynNet: trainable_params=%.2fM, train_rnas=%d, val_windows=%d, device=%s",
+                "Initialized RNADynNet: trainable_params=%.2fM, train_rnas=%d, val_windows=%d, "
+                "cond_probs=(first_only=%.2f, endpoints=%.2f, uncond=%.2f), device=%s",
                 n_params / 1e6,
                 len(train_ds.records),
                 len(val_ds),
+                cfg.data.prob_first_only,
+                cfg.data.prob_endpoints,
+                cfg.data.prob_unconditional,
                 device,
             )
 
@@ -642,6 +646,9 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--blocks_per_ckpt", type=int, default=-2)
     parser.add_argument("--window_lengths", type=str, default="")
     parser.add_argument("--window_strides", type=str, default="")
+    parser.add_argument("--prob_first_only", type=float, default=-1.0)
+    parser.add_argument("--prob_endpoints", type=float, default=-1.0)
+    parser.add_argument("--prob_unconditional", type=float, default=-1.0)
     parser.add_argument("--log_interval", type=int, default=-1)
     parser.add_argument("--val_interval", type=int, default=-1)
     parser.add_argument("--val_windows", type=int, default=-1)
@@ -691,6 +698,12 @@ def build_config_from_args(args: argparse.Namespace) -> RNADynNetConfig:
         cfg.data.window_lengths = tuple(int(x) for x in args.window_lengths.split(",") if x.strip())
     if args.window_strides:
         cfg.data.window_strides = tuple(int(x) for x in args.window_strides.split(",") if x.strip())
+    if args.prob_first_only >= 0:
+        cfg.data.prob_first_only = args.prob_first_only
+    if args.prob_endpoints >= 0:
+        cfg.data.prob_endpoints = args.prob_endpoints
+    if args.prob_unconditional >= 0:
+        cfg.data.prob_unconditional = args.prob_unconditional
     if args.log_interval > 0:
         cfg.train.log_interval = args.log_interval
     if args.val_interval >= 0:

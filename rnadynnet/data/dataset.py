@@ -11,7 +11,7 @@ Implements:
   and recomputed Protenix `relp`, `d_lm`, `v_lm`, and `pad_info`.
 - View construction (Sec. 3.1 & Appendix B.2 & B.4):
   * Rigid alignment of all L window frames to frame 0 via proper-rotation C1' Kabsch + centering.
-  * Heterogeneous conditioning mode mixture (`first_only`, `endpoints`, `unconditional`).
+  * Heterogeneous conditioning mode mixture (default: 100% `first_only`; configurable `endpoints`, `unconditional`).
   * Per-(frame, residue) EDM log-normal noise scales.
   * Clean-anchor J local orthonormal frames R_i^(J) computed in trajectory frame-0 coordinates
     so local covariance Sigma_{i,loc}^(J) = R_i^(J)^T Sigma_i R_i^(J) matches precomputed
@@ -385,9 +385,13 @@ class RNADynNetDataset(Dataset):
             mask[0] = True
             return mask
 
-        p_first = float(self.cfg.prob_first_only)
-        p_end = float(self.cfg.prob_endpoints)
-        p_uncond = float(self.cfg.prob_unconditional)
+        p_first = max(0.0, float(self.cfg.prob_first_only))
+        p_end = max(0.0, float(self.cfg.prob_endpoints))
+        p_uncond = max(0.0, float(self.cfg.prob_unconditional))
+        if p_first > 0.0 and p_end == 0.0 and p_uncond == 0.0:
+            mask[0] = True
+            return mask
+
         total = max(p_first + p_end + p_uncond, 1e-8)
         u = rng.random() * total
 

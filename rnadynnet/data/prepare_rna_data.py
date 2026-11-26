@@ -826,6 +826,29 @@ def _worker_prepare(args: tuple[TrajectorySource, Path, int, int, int, bool]) ->
     )
 
 
+def _resolve_source_by_id(
+    rid: str, source_by_id: dict[str, TrajectorySource]
+) -> Optional[TrajectorySource]:
+    """Resolve `rid` in `source_by_id`, falling back to `<pdb>_1_<chain>_decoys` <-> `<pdb>_<chain>_decoys`."""
+    if rid in source_by_id:
+        return source_by_id[rid]
+    m_with = re.fullmatch(r"([A-Za-z0-9]{4})_1_(.+)_decoys", rid)
+    if m_with:
+        alt = f"{m_with.group(1)}_{m_with.group(2)}_decoys"
+        if alt in source_by_id:
+            src = source_by_id[alt]
+            logger.info("Resolved split RNA %s via alias archive %s", rid, alt)
+            return TrajectorySource(rna_id=rid, source_type=src.source_type, path=src.path)
+    m_without = re.fullmatch(r"([A-Za-z0-9]{4})_([A-Za-z0-9-]+)_decoys", rid)
+    if m_without and not m_without.group(2).isdigit():
+        alt = f"{m_without.group(1)}_1_{m_without.group(2)}_decoys"
+        if alt in source_by_id:
+            src = source_by_id[alt]
+            logger.info("Resolved split RNA %s via alias archive %s", rid, alt)
+            return TrajectorySource(rna_id=rid, source_type=src.source_type, path=src.path)
+    return None
+
+
 def prepare_dataset(
     data_dir: str | Path,
     out_dir: str | Path,
@@ -846,18 +869,33 @@ def prepare_dataset(
     sources = discover_trajectory_sources(data_dir)
     logger.info("Discovered %d trajectory sources in %s", len(sources), data_dir)
 
-    allowed_ids: Optional[set[str]] = None
+    allowed_ids: Optional[list[str]] = None
     if rna_ids:
-        allowed_ids = {str(x).strip() for x in rna_ids if str(x).strip()}
+        allowed_ids = sorted({str(x).strip() for x in rna_ids if str(x).strip()})
     elif split_json:
         sp = json.loads(Path(split_json).read_text(encoding="utf-8"))
-        allowed_ids = set(sp.get("train_rna_ids", [])) | set(
-            sp.get("validation_rna_ids", [])
+        allowed_ids = sorted(
+            set(sp.get("train_rna_ids", [])) | set(sp.get("validation_rna_ids", []))
         )
 
     if allowed_ids is not None:
-        sources = [s for s in sources if s.rna_id in allowed_ids]
-        logger.info("Filtered to %d trajectory sources via split/ID filter", len(sources))
+        source_by_id = {s.rna_id: s for s in sources}
+        resolved_sources: list[TrajectorySource] = []
+        missing_ids: list[str] = []
+        for rid in allowed_ids:
+            resolved = _resolve_source_by_id(rid, source_by_id)
+            if resolved is None:
+                missing_ids.append(rid)
+            else:
+                resolved_sources.append(resolved)
+        sources = resolved_sources
+        logger.info(
+            "Filtered to %d trajectory sources via split/ID filter (missing=%d)",
+            len(sources),
+            len(missing_ids),
+        )
+        if missing_ids:
+            logger.warning("Requested RNA IDs not found in %s: %s", data_dir, missing_ids[:10])
 
     if max_rnas > 0:
         sources = sources[:max_rnas]
