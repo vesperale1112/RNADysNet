@@ -1,0 +1,46 @@
+#!/bin/bash
+#PBS -N rnadynnet_t5_train
+#PBS -l walltime=24:00:00
+#PBS -l select=1:ncpus=8:mpiprocs=1:ompthreads=4:ngpus=1:mem=128gb
+#PBS -j oe
+#PBS -k oed
+
+set -euo pipefail
+
+PROJECT_DIR="${RNADYNNET_PROJECT:-/nfs/home/svu/csiv212/projects/RNADysNet}"
+CONDA_INIT="${CONDA_INIT:-/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh}"
+if [[ ! -f "${CONDA_INIT}" && -f "/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh" ]]; then
+  CONDA_INIT="/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh"
+fi
+CONDA_ENV="${CONDA_ENV:-protenix}"
+
+export PROTENIX_ROOT_DIR="${PROTENIX_ROOT_DIR:-/nfs/home/svu/csiv212/projects/RNAConformer}"
+export PREPARED_DIR="${PREPARED_DIR:-/scratch/csiv212/rnadynnet/prepared_rna}"
+export STATIC_TRUNK_DIR="${STATIC_TRUNK_DIR:-${PREPARED_DIR}/static_trunk}"
+export INIT_CHECKPOINT_PATH="${INIT_CHECKPOINT_PATH:-${PROTENIX_ROOT_DIR}/checkpoint/protenix_base_default_v1.0.0.pt}"
+export SPLIT_JSON="${SPLIT_JSON:-${PROJECT_DIR}/rnadynnet/data/splits/main_rna_split.json}"
+export OUTPUT_DIR="${OUTPUT_DIR:-/scratch/csiv212/rnadynnet/runs/rnadynnet_t5_${PBS_JOBID:-local}}"
+
+# Single-A40 (48 GB) tuned defaults (48L Pairformer off GPU via static trunk cache)
+export DTYPE="${DTYPE:-bf16}"
+export TRAIN_CROP_SIZE="${TRAIN_CROP_SIZE:-256}"
+export BLOCKS_PER_CKPT="${BLOCKS_PER_CKPT:-1}"
+export ITERS_TO_ACCUMULATE="${ITERS_TO_ACCUMULATE:-4}"
+export MAX_STEPS="${MAX_STEPS:-30000}"
+export WARMUP_STEPS="${WARMUP_STEPS:-1000}"
+export LR="${LR:-1e-4}"
+export NUM_WORKERS="${NUM_WORKERS:-4}"
+export LAYERNORM_TYPE="${LAYERNORM_TYPE:-torch}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-4}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+
+source "${CONDA_INIT}"
+conda activate "${CONDA_ENV}"
+
+cd "${PROJECT_DIR}"
+mkdir -p "${OUTPUT_DIR}"
+echo "job=${PBS_JOBID:-local} host=$(hostname) output=${OUTPUT_DIR}"
+nvidia-smi -L || true
+
+bash "${PROJECT_DIR}/rnadynnet/scripts/train_rnadynnet_t5.sh"

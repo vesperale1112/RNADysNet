@@ -1,0 +1,43 @@
+#!/bin/bash
+#PBS -N rnadynnet_t5_eval
+#PBS -l walltime=08:00:00
+#PBS -l select=1:ncpus=8:mpiprocs=1:ompthreads=4:ngpus=1:mem=128gb
+#PBS -j oe
+#PBS -k oed
+
+set -euo pipefail
+
+PROJECT_DIR="${RNADYNNET_PROJECT:-/nfs/home/svu/csiv212/projects/RNADysNet}"
+CONDA_INIT="${CONDA_INIT:-/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh}"
+if [[ ! -f "${CONDA_INIT}" && -f "/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh" ]]; then
+  CONDA_INIT="/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh"
+fi
+CONDA_ENV="${CONDA_ENV:-protenix}"
+
+export PROTENIX_ROOT_DIR="${PROTENIX_ROOT_DIR:-/nfs/home/svu/csiv212/projects/RNAConformer}"
+export PREPARED_DIR="${PREPARED_DIR:-/scratch/csiv212/rnadynnet/prepared_rna}"
+export STATIC_TRUNK_DIR="${STATIC_TRUNK_DIR:-${PREPARED_DIR}/static_trunk}"
+export CHECKPOINT_PATH="${CHECKPOINT_PATH:?Set CHECKPOINT_PATH to trained RNADynNet best_ema.pt}"
+export WINDOWS_CSV="${WINDOWS_CSV:-${PROJECT_DIR}/rnadynnet/data/splits/formal_windows_31.csv}"
+export EVAL_OUTPUT_DIR="${EVAL_OUTPUT_DIR:-/scratch/csiv212/rnadynnet/evals/eval_formal_31_${PBS_JOBID:-local}}"
+export USALIGN_BINARY="${USALIGN_BINARY:-/nfs/home/svu/csiv212/projects/USalign}"
+
+export N_SAMPLES="${N_SAMPLES:-8}"
+export N_STEPS="${N_STEPS:-50}"
+export SAMPLE_CHUNK_SIZE="${SAMPLE_CHUNK_SIZE:-4}"
+export DTYPE="${DTYPE:-bf16}"
+export SEED="${SEED:-101}"
+export LAYERNORM_TYPE="${LAYERNORM_TYPE:-torch}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-4}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+
+source "${CONDA_INIT}"
+conda activate "${CONDA_ENV}"
+
+cd "${PROJECT_DIR}"
+mkdir -p "${EVAL_OUTPUT_DIR}"
+echo "job=${PBS_JOBID:-local} host=$(hostname) ckpt=${CHECKPOINT_PATH} out=${EVAL_OUTPUT_DIR}"
+nvidia-smi -L || true
+
+bash "${PROJECT_DIR}/rnadynnet/scripts/evaluate_rnadynnet_t5.sh"
