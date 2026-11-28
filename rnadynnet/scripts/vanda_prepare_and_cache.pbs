@@ -51,6 +51,23 @@ nvidia-smi -L || true
 echo "=== Step 1/2: Preparing RNA trajectories & PG reference targets ==="
 bash "${PROJECT_DIR}/rnadynnet/scripts/prepare_rna_data.sh"
 
+python - "${SPLIT_JSON}" "${PREPARED_DIR}/manifest.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+split = json.loads(Path(sys.argv[1]).read_text())
+manifest = json.loads(Path(sys.argv[2]).read_text())
+expected = set(split["train_rna_ids"]) | set(split["validation_rna_ids"])
+prepared = {entry["rna_id"] for entry in manifest["rnas"]}
+if not expected or prepared != expected or manifest["n_errors"]:
+    raise SystemExit(
+        f"Incomplete RNA preparation: {manifest['n_errors']} errors, "
+        f"missing={sorted(expected - prepared)}, unexpected={sorted(prepared - expected)}"
+    )
+print(f"Verified preparation of all {len(expected)} split RNAs.")
+PY
+
 echo "=== Step 2/2: Precomputing frozen Protenix static trunk cache (BF16, N_cycle=4) ==="
 bash "${PROJECT_DIR}/rnadynnet/scripts/precompute_static_trunk.sh"
 echo "job=${PBS_JOBID:-local} end=$(date -Is)"
