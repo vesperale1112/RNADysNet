@@ -1,0 +1,102 @@
+#!/bin/bash
+#PBS -N rnadyn_multistate
+#PBS -l walltime=12:00:00
+#PBS -l select=1:ncpus=16:mpiprocs=1:ompthreads=8:ngpus=1:mem=180gb
+#PBS -j oe
+#PBS -k oed
+#PBS -o /scratch/csiv212/competitor/outputs/
+
+set -euo pipefail
+
+# VANDA 1x A40 (48 GB) GPU job: 38-group multi-state experimental RNA benchmark for RNADynNet.
+# Submit with: qsub rnadynnet/scripts/vanda_multistate_rnadynnet.pbs
+# Override defaults via: qsub -v N_STEPS=50,SKIP_SMOKE=0,MANIFEST_PATH=/path/to/manifest.json ...
+
+export COMPETITOR_ROOT="${COMPETITOR_ROOT:-/scratch/csiv212/competitor}"
+PROJECT_DIR="${RNADYNNET_PROJECT:-${COMPETITOR_ROOT}/RNADysNet}"
+
+CONDA_INIT="${CONDA_INIT:-/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh}"
+if [[ ! -f "${CONDA_INIT}" && -f "/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh" ]]; then
+  CONDA_INIT="/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh"
+fi
+CONDA_ENV="${CONDA_ENV:-protenix}"
+
+if [[ -z "${MANIFEST_PATH:-}" ]]; then
+  if [[ -f "${COMPETITOR_ROOT}/outputs/rnaconformer/eval/multi_state_20261104/manifest.json" ]]; then
+    MANIFEST_PATH="${COMPETITOR_ROOT}/outputs/rnaconformer/eval/multi_state_20261104/manifest.json"
+  elif [[ -f "/nfs/home/svu/csiv212/projects/RNAConformer/output/rna_multi_state_20261104/submission.74MOvy/manifest.json" ]]; then
+    MANIFEST_PATH="/nfs/home/svu/csiv212/projects/RNAConformer/output/rna_multi_state_20261104/submission.74MOvy/manifest.json"
+  else
+    echo "ERROR: MANIFEST_PATH not set and no default manifest.json found." >&2
+    exit 1
+  fi
+fi
+
+export PROTENIX_ROOT_DIR="${PROTENIX_ROOT_DIR:-${COMPETITOR_ROOT}}"
+export DATASET_ROOT="${DATASET_ROOT:-/scratch/csiv212/rnaconformers/rna_multi_state_dataset_20261104}"
+export INIT_CHECKPOINT_PATH="${INIT_CHECKPOINT_PATH:-${COMPETITOR_ROOT}/protenix_base_default_v1.0.0.pt}"
+export CHECKPOINT_PATH="${CHECKPOINT_PATH:-${COMPETITOR_ROOT}/outputs/rnadynnet/runs/rnadynnet_t5_1632770.stdct-mgmt-02/checkpoints/best_ema.pt}"
+export OUTPUT_DIR="${OUTPUT_DIR:-${COMPETITOR_ROOT}/outputs/rnadynnet/eval/multi_state_20261104_${PBS_JOBID:-local}}"
+export STATIC_TRUNK_CACHE_DIR="${STATIC_TRUNK_CACHE_DIR:-}"
+
+export N_STEPS="${N_STEPS:-50}"
+export SMOKE_N_STEPS="${SMOKE_N_STEPS:-10}"
+export DTYPE="${DTYPE:-bf16}"
+export SEED="${SEED:-2026}"
+export FEATURE_SEED="${FEATURE_SEED:-101}"
+export SKIP_SMOKE="${SKIP_SMOKE:-0}"
+export OVERWRITE="${OVERWRITE:-0}"
+
+export LAYERNORM_TYPE="${LAYERNORM_TYPE:-torch}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-8}"
+export WANDB_MODE="${WANDB_MODE:-disabled}"
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+
+RUNTIME_CACHE="${OUTPUT_DIR}/runtime/${PBS_JOBID:-local}"
+mkdir -p "${OUTPUT_DIR}" "${RUNTIME_CACHE}"
+export TRITON_CACHE_DIR="${RUNTIME_CACHE}/triton"
+export TORCH_EXTENSIONS_DIR="${RUNTIME_CACHE}/extensions"
+export TORCHINDUCTOR_CACHE_DIR="${RUNTIME_CACHE}/inductor"
+export MPLCONFIGDIR="${RUNTIME_CACHE}/matplotlib"
+export CUEQ_TRITON_CACHE_DIR="${RUNTIME_CACHE}/cueq"
+export XDG_CACHE_HOME="${RUNTIME_CACHE}/xdg"
+
+if [[ "$(readlink -f "${MANIFEST_PATH}")" != "$(readlink -f "${OUTPUT_DIR}/manifest.json")" ]]; then
+  cp "${MANIFEST_PATH}" "${OUTPUT_DIR}/manifest.json"
+fi
+
+source "${CONDA_INIT}"
+conda activate "${CONDA_ENV}"
+
+cd "${PROJECT_DIR}"
+echo "job=${PBS_JOBID:-local} host=$(hostname) start=$(date -Is) manifest=${MANIFEST_PATH} ckpt=${CHECKPOINT_PATH} out=${OUTPUT_DIR}"
+nvidia-smi -L || true
+
+CMD=(
+  python -u "${PROJECT_DIR}/rnadynnet/evaluation/sample_rna_multistate.py"
+  --manifest "${MANIFEST_PATH}"
+  --checkpoint "${CHECKPOINT_PATH}"
+  --init_checkpoint "${INIT_CHECKPOINT_PATH}"
+  --dataset_root "${DATASET_ROOT}"
+  --output_dir "${OUTPUT_DIR}"
+  --n_steps "${N_STEPS}"
+  --smoke_n_steps "${SMOKE_N_STEPS}"
+  --dtype "${DTYPE}"
+  --seed "${SEED}"
+  --feature_seed "${FEATURE_SEED}"
+)
+
+if [[ -n "${STATIC_TRUNK_CACHE_DIR}" ]]; then
+  CMD+=(--static_trunk_cache_dir "${STATIC_TRUNK_CACHE_DIR}")
+fi
+if [[ "${SKIP_SMOKE}" == "1" ]]; then
+  CMD+=(--skip_smoke)
+fi
+if [[ "${OVERWRITE}" == "1" ]]; then
+  CMD+=(--overwrite)
+fi
+
+"${CMD[@]}"
+echo "job=${PBS_JOBID:-local} end=$(date -Is)"

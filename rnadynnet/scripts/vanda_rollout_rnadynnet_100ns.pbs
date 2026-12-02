@@ -1,0 +1,86 @@
+#!/bin/bash
+#PBS -N rnadyn_100ns
+#PBS -l walltime=60:00:00
+#PBS -l select=1:ncpus=16:mpiprocs=1:ompthreads=8:ngpus=1:mem=180gb
+#PBS -j oe
+#PBS -k oed
+#PBS -o /scratch/csiv212/competitor/outputs/
+
+set -euo pipefail
+
+# VANDA 1x A40 (48 GB) GPU job: iterative 100 ns long-trajectory rollout for RNADynNet.
+# Submit with: qsub rnadynnet/scripts/vanda_rollout_rnadynnet_100ns.pbs
+# Override defaults via: qsub -v N_TRAJECTORIES=3,TARGET_NS=100.0,N_STEPS=50,SMOKE=0 ...
+
+export COMPETITOR_ROOT="${COMPETITOR_ROOT:-/scratch/csiv212/competitor}"
+PROJECT_DIR="${RNADYNNET_PROJECT:-${COMPETITOR_ROOT}/RNADysNet}"
+
+CONDA_INIT="${CONDA_INIT:-/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh}"
+if [[ ! -f "${CONDA_INIT}" && -f "/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh" ]]; then
+  CONDA_INIT="/nfs/home/svu/csiv212/opt/miniforge3/etc/profile.d/conda.sh"
+fi
+CONDA_ENV="${CONDA_ENV:-protenix}"
+
+export PROTENIX_ROOT_DIR="${PROTENIX_ROOT_DIR:-${COMPETITOR_ROOT}}"
+export PREPARED_DIR="${PREPARED_DIR:-${COMPETITOR_ROOT}/outputs/rnadynnet/prepared_rna}"
+export STATIC_TRUNK_DIR="${STATIC_TRUNK_DIR:-${PREPARED_DIR}/static_trunk}"
+export CHECKPOINT_PATH="${CHECKPOINT_PATH:-${COMPETITOR_ROOT}/outputs/rnadynnet/runs/rnadynnet_t5_1632770.stdct-mgmt-02/checkpoints/best_ema.pt}"
+export OUTPUT_DIR="${OUTPUT_DIR:-${COMPETITOR_ROOT}/outputs/rnadynnet/eval/long_traj_100ns_${PBS_JOBID:-local}}"
+
+export N_TRAJECTORIES="${N_TRAJECTORIES:-3}"
+export TARGET_NS="${TARGET_NS:-100.0}"
+export N_STEPS="${N_STEPS:-50}"
+export DTYPE="${DTYPE:-bf16}"
+export SEED="${SEED:-2026}"
+export RNA_IDS="${RNA_IDS:-}"
+export SMOKE="${SMOKE:-0}"
+export OVERWRITE="${OVERWRITE:-0}"
+
+export LAYERNORM_TYPE="${LAYERNORM_TYPE:-torch}"
+export PYTORCH_CUDA_ALLOC_CONF="${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-8}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-8}"
+export WANDB_MODE="${WANDB_MODE:-disabled}"
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+
+RUNTIME_CACHE="${OUTPUT_DIR}/runtime/${PBS_JOBID:-local}"
+mkdir -p "${OUTPUT_DIR}" "${RUNTIME_CACHE}"
+export TRITON_CACHE_DIR="${RUNTIME_CACHE}/triton"
+export TORCH_EXTENSIONS_DIR="${RUNTIME_CACHE}/extensions"
+export TORCHINDUCTOR_CACHE_DIR="${RUNTIME_CACHE}/inductor"
+export MPLCONFIGDIR="${RUNTIME_CACHE}/matplotlib"
+export CUEQ_TRITON_CACHE_DIR="${RUNTIME_CACHE}/cueq"
+export XDG_CACHE_HOME="${RUNTIME_CACHE}/xdg"
+
+source "${CONDA_INIT}"
+conda activate "${CONDA_ENV}"
+
+cd "${PROJECT_DIR}"
+echo "job=${PBS_JOBID:-local} host=$(hostname) start=$(date -Is) ckpt=${CHECKPOINT_PATH} out=${OUTPUT_DIR}"
+nvidia-smi -L || true
+
+CMD=(
+  python -u "${PROJECT_DIR}/rnadynnet/evaluation/rollout_rna_100ns.py"
+  --checkpoint "${CHECKPOINT_PATH}"
+  --prepared_dir "${PREPARED_DIR}"
+  --static_trunk_dir "${STATIC_TRUNK_DIR}"
+  --output_dir "${OUTPUT_DIR}"
+  --n_trajectories "${N_TRAJECTORIES}"
+  --target_ns "${TARGET_NS}"
+  --n_steps "${N_STEPS}"
+  --dtype "${DTYPE}"
+  --seed "${SEED}"
+)
+
+if [[ -n "${RNA_IDS}" ]]; then
+  CMD+=(--rna_ids "${RNA_IDS}")
+fi
+if [[ "${SMOKE}" == "1" ]]; then
+  CMD+=(--smoke)
+fi
+if [[ "${OVERWRITE}" == "1" ]]; then
+  CMD+=(--overwrite)
+fi
+
+"${CMD[@]}"
+echo "job=${PBS_JOBID:-local} end=$(date -Is)"
